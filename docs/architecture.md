@@ -1,0 +1,83 @@
+# 架构
+
+## 1. 状态机
+
+```
+                    claim (BEGIN IMMEDIATE)
+      pending ─────────────────────────► running ──ok──────► succeeded
+         ▲                                  │
+         │                                  ├──fail──────► failed
+         │                                  │
+         └──────── reclaim ─────────────────┘
+              (run 租约过期 / worker 消失)        cancelled ◄── 人工取消
+```
+
+- 只有 `pending` 能被 `claim`：靠 `UPDATE tasks SET status='running' WHERE id=? AND status='pending'` 的 `rowcount` 判定，天然互斥
+- 只有 `running` 能被 `reclaim` 回 `pending`
+- 终态（succeeded/failed/cancelled）不可离开，`models.transition()` 在事务内校验
+
+## 2. 一次执行的生命周期
+
+```
+Worker.run_once()
+ ├─ claim()                     写 runs(status=running, lease=now+30s)
+ ├─ 启动心跳线程（每 lease/3 续租）
+ ├─ run_task()
+ │   ├─ 载入 task_state（快照）  ← 恢复时先用快照
+ │   ├─ replay(events)           ← 再用事件流把游标推到最新
+ │   ├─ while cursor < len(plan):
+ │   │    ├─ append(step)
+ │   │    ├─ tools.call_tool()   ← intent → 执行 → done
+ │   │    ├─ append(tool.result)
+ │   │    └─ 每 3 步 checkpoint()
+ │   └─ append(task.done) + transition(succeeded)
+ └─ finish_run(done)
+```
+
+崩溃点只有两种，都处理过：
+
+| 崩溃位置 | 后果 | 处理 |
+|---|---|---|
+| 步与步之间 | 事件已落盘，副作用已完成 | 重放得出游标，从下一步继续 |
+| 工具执行中 | 有 intent 无 done | 幂等工具重跑；非幂等工具抛 `NonIdempotentInDoubt` 转人工 |
+
+## 3. 数据模型
+
+| 表 | 作用 | 关键不变量 |
+|---|---|---|
+| `tasks` | 任务与状态 | 终态不可离开 |
+| `runs` | 每次执行尝试 | 同一 task 同时最多一个 `running` |
+| `events` | append-only 事件流 | `UNIQUE(task_id, seq)`，seq 严格递增 |
+| `tool_calls` | 幂等记录 | `key = hash(task,seq,tool,args)` 唯一 |
+| `task_state` | 可变状态快照 | 可随时由 events 重建 |
+
+## 4. 幂等的两级保证
+
+1. **步级**：事件日志保证「同一 `(task, seq)` 只被推进一次」，恢复时游标不回退
+2. **调用级**：`tool_calls` 的 `intent → done` 两阶段，保证「同一次工具调用最多产生一次副作用」
+
+对应的失败语义：
+
+| 场景 | 行为 |
+|---|---|
+| intent + done 存在 | 直接返回缓存结果，不执行 |
+| intent 存在、done 缺失、工具幂等 | 删除旧 intent，重跑 |
+| intent 存在、done 缺失、工具非幂等 | 抛异常，等人工确认（P5 接审批） |
+
+## 5. 为什么检查点是「每 N 步」而不是每步
+
+| 粒度 | 恢复时间 | 事件表体积 | 复杂度 |
+|---|---|---|---|
+| 每步 | 最短 | 最大（与步数同阶） | 低 |
+| 每 N 步（当前 N=3） | 多丢 0–2 步的重放 | 小 N 倍 | 低 |
+| 仅在关键点 | 可能丢很多 | 最小 | 需要定义「关键点」，易错 |
+
+当前单任务 ≤ 50 步、事件几百条，重放成本可忽略，所以选了**每 3 步 + 事件重放兜底**。
+若任务规模上升（数千步），应改成「每 N 步 + 增量日志分段」，这也是后续优化点。
+
+## 6. 下一步的挂载点
+
+- **P3**：`runner.run_task` 里增加 `ContextBuilder`，按预算裁剪 working set
+- **P4**：`planner.py` 落地 Planner/Executor/Critic，`runner` 支持多角色循环
+- **P5**：`tools.call_tool` 在 intent 前插入 `policy.check()`，命中高危 → task 置 `suspended`
+- **P6**：`events` 已经是完整 trace，直接喂给 viewer 与 benchmark harness
