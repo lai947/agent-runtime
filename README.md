@@ -3,7 +3,7 @@
 > 可恢复 · 可观测 · 可评测的长任务智能体运行时。
 > 解决的是「Agent 跑到一半进程挂了怎么办」——这是 Demo 与生产之间最硬的一道墙。
 
-**当前进度：P0 + P1 + P2 + P3 已实现并通过测试（27/27），P4–P6 按路线图推进。**
+**当前进度：P0–P4 已实现并通过测试（38/38），P5–P6 按路线图推进。**
 
 ---
 
@@ -64,6 +64,30 @@ $ python bench/context_bench.py
 历史步骤按 L1 原文 → L2 摘要 → L3 结构化一行逐级压缩，另外从更早的步骤里
 做一次相关性召回，避免压缩把线索丢干净。详见 [ar/context.py](ar/context.py)。
 
+### P4：多智能体不是免费午餐（对照实验）
+
+```
+$ python bench/multi_agent_bench.py
+任务        策略      成功    步数  tokens  被拒
+conflict  single  False     2     586    0     ← 只读第一条命中，用了旧数据 100ms
+conflict  multi   True      4    1445    1     ← Critic 发现冲突，改用实测 250ms
+simple    single  True      2     588    0     ← 简单题，单 Agent 直接答对
+simple    multi   False     4    1449    3     ← 过度纠错：把对的答案改错了
+```
+
+**结论（如实记录）**：
+- 在「证据冲突」类任务上，多智能体靠 Critic 的纠错能力 +1 个成功；
+- 在「简单检索」类任务上，它反而 **−1**——因为 Critic 见到两个数值就判定冲突，
+  把本来正确的答案改成了另一个指标；
+- 代价是确定的：步数 2→4、token 约 +147%。
+
+所以多智能体的正确用法不是「全都上」，而是**只在需要交叉验证的任务上用**。
+这个结论比「提升了 30%」更难被面试官追问倒。
+
+实现见 [ar/agents.py](ar/agents.py)：Planner / Executor / Critic + 结构化消息 +
+黑板（blackboard），角色内部是确定性策略——**故意不接 LLM**，否则无法把
+「编排结构的影响」和「这次模型恰好答得好」区分开。
+
 ## 架构
 
 ```
@@ -111,7 +135,7 @@ docs/            # 架构与 ADR
 
 - [x] **P1/P2 调度与恢复**：租约、心跳、回收、事件溯源、幂等、崩溃续跑
 - [x] **P3 上下文工程**：分层上下文（system/plan/working/recall/reserve）+ token 预算 + 三级压缩 + 相关性召回
-- [ ] **P4 多智能体**：Planner / Executor / Critic + 对照实验（multi vs single）
+- [x] **P4 多智能体**：Planner / Executor / Critic + 单/多对照实验（含「简单任务反而更差」的结论）
 - [ ] **P5 沙箱与权限**：Docker 执行、工具白名单、危险操作审批、20 条红队用例
 - [ ] **P6 评测与回放**：40–60 条基准、`make bench` 一键复现、trace viewer
 

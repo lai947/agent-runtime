@@ -99,7 +99,37 @@ Worker.run_once()
 实测（`bench/context_bench.py`，60 步、预算 1500）：不预算时第 28 步就溢出，
 第 60 步 3203 tokens；做预算后峰值恒定在 1131 tokens，峰值节省 64.7%。
 
-## 7. 下一步的挂载点
+## 7. 多智能体（P4）
+
+三个角色 + 一块黑板：
+
+```
+Planner ──plan──► Executor ──result──► Blackboard ◄──review── Critic
+   ▲                                        │                    │
+   └──────────── reject / 重规划 ◄───────────┴────────────────────┘
+```
+
+| 角色 | 职责 | 当前实现（确定性，不接 LLM） |
+|---|---|---|
+| Planner | 拆任务、决定读哪些文档 | 「检索 → 读全部命中 → 起草」 |
+| Executor | 执行动作、写黑板 | 走 `tools.call_tool`（幂等 + 校验 + 审计） |
+| Critic | 验收：冲突检测 + 答案检查 | 同一指标出现两个数值 → 判定冲突、打回 |
+
+**为什么故意不接 LLM**：接了就变成「模型效果对比」，无法归因到编排结构。
+先把结构的影响测干净，P5 再换模型。
+
+**对照实验结论（bench/multi_agent_bench.py）**：
+
+| 任务类型 | 单 Agent | 多 Agent | 说明 |
+|---|---|---|---|
+| 证据冲突 | ❌ 用了旧值 | ✅ 改用实测值 | 多智能体的价值来源：有人检查 |
+| 简单检索 | ✅ 直接答对 | ❌ 过度纠错 | Critic 见到两个数就判冲突，把对的改错 |
+| 代价 | 2 步 / 586 tokens | 4 步 / 1445 tokens | +147% token |
+
+结论写进 README，也写进测试（`test_multi_over_corrects_on_simple_lookup`）——
+**能被测试复现的缺点，比吹出来的优点可信。**
+
+## 8. 下一步的挂载点
 
 - **P3**：`runner.run_task` 里增加 `ContextBuilder`，按预算裁剪 working set
 - **P4**：`planner.py` 落地 Planner/Executor/Critic，`runner` 支持多角色循环

@@ -1,0 +1,5 @@
+strategy,success,steps,tokens,duration_ms,rejections,task,kind,expected,summary
+single,False,2,586,4.3,0,conflict,证据冲突,250ms,根据 d1：100ms
+multi,True,4,1445,5.71,1,conflict,证据冲突,250ms,根据 d2：250ms
+single,True,2,588,2.17,0,simple,简单检索,100ms,根据 d1：100ms
+multi,False,4,1449,4.4,3,simple,简单检索,100ms,根据 d2：250ms
