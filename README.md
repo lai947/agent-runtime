@@ -3,7 +3,7 @@
 > 可恢复 · 可观测 · 可评测的长任务智能体运行时。
 > 解决的是「Agent 跑到一半进程挂了怎么办」——这是 Demo 与生产之间最硬的一道墙。
 
-**当前进度：P0–P4 已实现并通过测试（38/38），P5–P6 按路线图推进。**
+**当前进度：P0–P5 已实现并通过测试（51/51），P6 按路线图推进。**
 
 ---
 
@@ -88,6 +88,42 @@ simple    multi   False     4    1449    3     ← 过度纠错：把对的答�
 黑板（blackboard），角色内部是确定性策略——**故意不接 LLM**，否则无法把
 「编排结构的影响」和「这次模型恰好答得好」区分开。
 
+### P5：工具权限、沙箱与审批
+
+```
+$ python -m ar.cli security
+1) 红队用例（期望 → 实际）
+   [PASS] 路径穿越 ../        deny   deny
+   [PASS] UNC 路径            deny   deny
+   [PASS] shell 分号注入      deny   deny
+   [PASS] 命令替换 $()        deny   deny
+   [PASS] 超长参数            deny   deny
+   [PASS] 高危工具需审批      needs_approval  needs_approval
+   [PASS] 正常相对路径        allow  allow
+   → 20/20 符合预期
+
+2) 沙箱边界
+   无限循环   timed_out=True
+   输出爆炸   truncated=True
+   泄密检查   secret='None'（宿主环境变量不外泄）
+
+3) 审批流
+   执行 → suspended=True  task.status=suspended
+   批准 → task.status=pending
+   重跑 → ok=True         task.status=succeeded
+```
+
+三层防线，各管一件事：
+
+| 层 | 管什么 | 实现 |
+|---|---|---|
+| **策略**（policy.py） | 路径穿越、shell 注入、参数体积、高危工具 | 默认拒绝 + 每条拒绝带原因 |
+| **沙箱**（sandbox.py） | 超时强杀、输出上限、环境变量白名单 | `SubprocessBackend`（默认）/ `DockerBackend`（可选） |
+| **审批**（approvals.py） | 高危操作必须人工确认 | 任务挂起 → `approve/reject` → 游标不前进，批准后重跑该步 |
+
+**边界写清楚**：沙箱防不住恶意代码主动发网络请求、也防不住内存炸弹
+（Windows 上没有 `setrlimit`），容器后端才是完整方案。**不假装能防住。**
+
 ## 架构
 
 ```
@@ -136,7 +172,7 @@ docs/            # 架构与 ADR
 - [x] **P1/P2 调度与恢复**：租约、心跳、回收、事件溯源、幂等、崩溃续跑
 - [x] **P3 上下文工程**：分层上下文（system/plan/working/recall/reserve）+ token 预算 + 三级压缩 + 相关性召回
 - [x] **P4 多智能体**：Planner / Executor / Critic + 单/多对照实验（含「简单任务反而更差」的结论）
-- [ ] **P5 沙箱与权限**：Docker 执行、工具白名单、危险操作审批、20 条红队用例
+- [x] **P5 沙箱与权限**：20 条红队用例全过、沙箱超时/截断/环境隔离、高危工具审批流
 - [ ] **P6 评测与回放**：40–60 条基准、`make bench` 一键复现、trace viewer
 
 ## 已知限制

@@ -129,7 +129,36 @@ Planner ──plan──► Executor ──result──► Blackboard ◄──r
 结论写进 README，也写进测试（`test_multi_over_corrects_on_simple_lookup`）——
 **能被测试复现的缺点，比吹出来的优点可信。**
 
-## 8. 下一步的挂载点
+## 8. 权限与沙箱（P5）
+
+三层防线，顺序不能反：
+
+```
+工具调用
+  └─① policy.check()      默认拒绝：路径 / shell 元字符 / 体积 / 高危标记
+       ├─ deny           → 记 denied，返回错误（可回灌给模型）
+       ├─ needs_approval → 记 pending 审批，task → suspended，游标不前进
+       └─ allow          → ② 沙箱执行
+                            └─③ 审计：tool_calls + events + approvals
+```
+
+**为什么游标不前进**：审批中的步骤没有真正完成，若游标前进，批准后会被直接跳过。
+所以 `replay` 只在「有 tool.result 且不带 approval 标记」时推进游标——
+这条不变量有专门的测试（`test_step_without_result_does_not_advance_cursor`）。
+
+沙箱能力边界：
+
+| 能防 | 防不住 |
+|---|---|
+| 无限循环（超时强杀） | 恶意代码主动发起网络请求 |
+| 输出爆炸（上限截断） | 内存炸弹（Windows 无 `setrlimit`） |
+| 宿主环境变量泄漏（白名单 env） | 内核级逃逸 |
+| 工作区外文件读写（cwd + 路径策略） | — |
+
+因此本模块定位是**演示级隔离**，并预留 `DockerBackend`（`--network=none`、
+`--memory=256m`、`--cpus=1`、`--pids-limit=64`）。有 docker 时自动切换。
+
+## 9. 下一步的挂载点
 
 - **P3**：`runner.run_task` 里增加 `ContextBuilder`，按预算裁剪 working set
 - **P4**：`planner.py` 落地 Planner/Executor/Critic，`runner` 支持多角色循环

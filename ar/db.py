@@ -19,6 +19,7 @@ from typing import Iterator
 #: 任务状态机。除 AR_RUNNING/AR_PENDING 的回收边外，状态只前进不回退。
 TASK_PENDING = "pending"
 TASK_RUNNING = "running"
+TASK_SUSPENDED = "suspended"   # 等待人工审批（P5）
 TASK_SUCCEEDED = "succeeded"
 TASK_FAILED = "failed"
 TASK_CANCELLED = "cancelled"
@@ -96,6 +97,22 @@ CREATE TABLE IF NOT EXISTS task_state (
     ctx      TEXT NOT NULL DEFAULT '{}',
     updated_at REAL NOT NULL
 );
+
+-- 人工审批（P5）：高危工具在执行前挂起，等人确认后才放行。
+CREATE TABLE IF NOT EXISTS approvals (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL,
+    run_id      TEXT NOT NULL,
+    tool        TEXT NOT NULL,
+    args        TEXT NOT NULL,
+    status      TEXT NOT NULL,          -- pending | approved | rejected
+    reason      TEXT,
+    created_at  REAL NOT NULL,
+    decided_at  REAL,
+    decided_by  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, created_at);
 """
 
 

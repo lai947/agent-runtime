@@ -83,7 +83,6 @@ def replay(conn, task_id: str) -> dict:
         state["tokens_used"] += e.tokens
         if e.type == EV_STEP:
             state["steps"].append(e.payload)
-            state["cursor"] = max(state["cursor"], int(e.payload.get("index", 0)) + 1)
         elif e.type == EV_TOOL_RESULT:
             idx = e.payload.get("index")
             for step in reversed(state["steps"]):
@@ -94,6 +93,10 @@ def replay(conn, task_id: str) -> dict:
                     break
             if e.payload.get("ok") is False:
                 state["failures"] += 1
+            # 需要人工审批的调用不算「这一步已完成」，游标不能前进，
+            # 否则批准后会把这一步直接跳过。
+            if not e.payload.get("approval"):
+                state["cursor"] = max(state["cursor"], int(idx or 0) + 1)
         elif e.type == EV_TASK_DONE:
             state["done"] = True
             state["result"] = e.payload.get("result")

@@ -31,12 +31,14 @@ class RunOutcome:
     cursor: int
     error: str | None = None
     finished: bool = False
+    suspended: bool = False       # 等待人工审批（P5）
 
 
 def run_task(conn, task_id: str, run_id: str, planner: Planner | None = None,
              *, max_steps: int | None = None, stop_after: int | None = None,
              context_budget: int | None = None,
-             builder: "ctx_mod.ContextBuilder | None" = None) -> RunOutcome:
+             builder: "ctx_mod.ContextBuilder | None" = None,
+             policy=None) -> RunOutcome:
     """执行一个任务。
 
     stop_after：只执行 N 步就返回（测试崩溃用，模拟「跑到一半被杀」）。
@@ -85,7 +87,22 @@ def run_task(conn, task_id: str, run_id: str, planner: Planner | None = None,
             ev.append(conn, task_id, run_id, ev.EV_STEP,
                       {"index": step.index, "tool": step.tool, "args": step.args})
 
-            outcome = tools.call_tool(conn, task_id, step.index, step.tool, step.args)
+            outcome = tools.call_tool(conn, task_id, step.index, step.tool, step.args,
+                                      policy=policy)
+
+            # P5：高危工具 → 登记审批 + 任务挂起，游标不前进（批准后要重跑这一步）
+            if outcome.get("approval_required"):
+                from . import approvals as appr
+                appr.request(conn, task_id, run_id, step.tool, step.args,
+                             outcome["error"] or "需要人工审批")
+                ev.append(conn, task_id, run_id,
+                          ev.EV_TOOL_RESULT,
+                          {"index": step.index, "tool": step.tool, "ok": False,
+                           "approval": True, "error": outcome["error"]})
+                m.transition(conn, task_id, (d.TASK_RUNNING,), d.TASK_SUSPENDED)
+                return RunOutcome(task_id, False, steps_executed, step.index,
+                                  outcome["error"], False, suspended=True)
+
             ev.append(conn, task_id, run_id,
                       ev.EV_TOOL_RESULT,
                       {"index": step.index, "tool": step.tool,

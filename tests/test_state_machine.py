@@ -110,12 +110,26 @@ class TestEventLog(BaseCase):
         self.assertEqual([e.seq for e in evs], [0, 1, 2, 3, 4])
 
     def test_replay_rebuilds_cursor(self) -> None:
+        """游标只在「步骤有结果」时前进——这是 P5 审批流要求的新不变量。"""
         tid = m.create_task(self.conn, "t1")
         ev.append(self.conn, tid, "r", ev.EV_PLAN, {"steps": []})
         for i in range(3):
             ev.append(self.conn, tid, "r", ev.EV_STEP, {"index": i})
+            ev.append(self.conn, tid, "r", ev.EV_TOOL_RESULT,
+                      {"index": i, "tool": "calc", "ok": True, "result": i})
         state = ev.replay(self.conn, tid)
         self.assertEqual(state["cursor"], 3)
+
+    def test_step_without_result_does_not_advance_cursor(self) -> None:
+        """等待审批的步骤没有 result，游标必须停在它上面，否则批准后会被跳过。"""
+        tid = m.create_task(self.conn, "t2")
+        ev.append(self.conn, tid, "r", ev.EV_STEP, {"index": 0})
+        ev.append(self.conn, tid, "r", ev.EV_TOOL_RESULT,
+                  {"index": 0, "ok": True, "result": "ok"})
+        ev.append(self.conn, tid, "r", ev.EV_STEP, {"index": 1})
+        ev.append(self.conn, tid, "r", ev.EV_TOOL_RESULT,
+                  {"index": 1, "ok": False, "approval": True})
+        self.assertEqual(ev.replay(self.conn, tid)["cursor"], 1)
 
 
 if __name__ == "__main__":

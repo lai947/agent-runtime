@@ -85,24 +85,73 @@ def validate(tool: Tool, args: dict) -> None:
             raise ToolError(f"参数 {key} 取值不在枚举内: {args[key]}")
 
 
-def call_tool(conn, task_id: str, seq: int, tool_name: str, args: dict) -> dict:
-    """带幂等的工具调用。返回 {"ok": bool, "result": Any, "error": str|None, "cached": bool}"""
+def call_tool(conn, task_id: str, seq: int, tool_name: str, args: dict,
+              policy=None) -> dict:
+    """带幂等的工具调用。返回 {"ok", "result", "error", "cached", "approval_required"}
+
+    policy：可选。传入时先做安全检查（P5）；命中高危则返回 approval_required=True，
+    由调用方（runner）把任务挂起并登记审批。
+    """
     tool = get(tool_name)
     validate(tool, args)
     key = idem_key(task_id, seq, tool_name, args)
 
     row = conn.execute("SELECT * FROM tool_calls WHERE key=?", (key,)).fetchone()
-    if row is not None:
-        if row["status"] == "done":
-            return {"ok": True, "result": json.loads(row["result"]), "error": None,
-                    "cached": True}
+    if row is not None and row["status"] == "done":
+        cached = json.loads(row["result"])
+        if isinstance(cached, dict) and "__denied__" in cached:
+            needs_approval = bool(cached.get("__approval__"))
+            if needs_approval:
+                from . import approvals as appr
+                if appr.find_approved(conn, task_id, tool_name, args):
+                    # 已批准：删掉这条"拒绝"记录，继续走正常执行
+                    with d.immediate_tx(conn):
+                        conn.execute("DELETE FROM tool_calls WHERE key=?", (key,))
+                else:
+                    return {"ok": False, "result": None, "error": cached["__denied__"],
+                            "cached": True, "approval_required": True}
+            else:
+                return {"ok": False, "result": None, "error": cached["__denied__"],
+                        "cached": True, "approval_required": False}
+        else:
+            return {"ok": True, "result": cached, "error": None, "cached": True,
+                    "approval_required": False}
+    elif row is not None:
         # 已声明但未完成：上次死在执行中间
         if not tool.idempotent:
             raise NonIdempotentInDoubt(
                 f"工具 {tool_name} 非幂等且执行状态未知，需人工确认（key={key}）")
-        # 幂等工具：安全重跑（先清掉旧 intent 记录）
         with d.immediate_tx(conn):
             conn.execute("DELETE FROM tool_calls WHERE key=?", (key,))
+
+    # ---- P5：策略检查（在 intent 之前）
+    if policy is not None:
+        from . import approvals as appr
+        from . import policy as pol
+        decision = policy.check(tool, args)
+        if decision.action == pol.DENY:
+            payload = {"__denied__": decision.reason}
+            with d.immediate_tx(conn):
+                conn.execute(
+                    "INSERT INTO tool_calls(key, task_id, step_seq, tool, status, result, ts)"
+                    " VALUES(?,?,?,?,?,?,?)",
+                    (key, task_id, seq, tool_name, "done",
+                     json.dumps(payload, ensure_ascii=False), d.now()))
+            return {"ok": False, "result": None, "error": f"策略拒绝: {decision.reason}",
+                    "cached": False, "approval_required": False}
+
+        if decision.action == pol.APPROVE:
+            if not appr.find_approved(conn, task_id, tool_name, args):
+                payload = {"__denied__": decision.reason, "__approval__": True}
+                with d.immediate_tx(conn):
+                    conn.execute(
+                        "INSERT INTO tool_calls(key, task_id, step_seq, tool, status, result, ts)"
+                        " VALUES(?,?,?,?,?,?,?)",
+                        (key, task_id, seq, tool_name, "done",
+                         json.dumps(payload, ensure_ascii=False), d.now()))
+                return {"ok": False, "result": None,
+                        "error": f"需要人工审批: {decision.reason}",
+                        "cached": False, "approval_required": True}
 
     with d.immediate_tx(conn):
         conn.execute(
@@ -117,13 +166,15 @@ def call_tool(conn, task_id: str, seq: int, tool_name: str, args: dict) -> dict:
             conn.execute(
                 "UPDATE tool_calls SET status='done', result=?, ts=? WHERE key=?",
                 (json.dumps({"__error__": str(exc)}, ensure_ascii=False), d.now(), key))
-        return {"ok": False, "result": None, "error": str(exc), "cached": False}
+        return {"ok": False, "result": None, "error": str(exc), "cached": False,
+                "approval_required": False}
 
     with d.immediate_tx(conn):
         conn.execute(
             "UPDATE tool_calls SET status='done', result=?, ts=? WHERE key=?",
             (json.dumps(result, ensure_ascii=False, default=str), d.now(), key))
-    return {"ok": True, "result": result, "error": None, "cached": False}
+    return {"ok": True, "result": result, "error": None, "cached": False,
+            "approval_required": False}
 
 
 # ------------------------------------------------------------------ 内置工具

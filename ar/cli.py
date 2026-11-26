@@ -116,6 +116,71 @@ def cmd_report(args: argparse.Namespace) -> None:
     print("\nruns:", {r["status"]: r["c"] for r in runs})
 
 
+def cmd_security(args: argparse.Namespace) -> None:
+    """P5 演示：红队用例 → 沙箱边界 → 审批流。"""
+    import shutil as _sh
+    from . import approvals as appr
+    from . import policy as pol
+    from . import sandbox as sb
+    from . import tools
+
+    workdir = os.path.join(os.getcwd(), ".ar_sandbox")
+    _sh.rmtree(workdir, ignore_errors=True)
+    os.makedirs(workdir, exist_ok=True)
+    p = pol.Policy(workdir)
+    probe = tools.Tool(name="probe", description="", handler=lambda a: {},
+                       schema={"type": "object"})
+    danger = tools.Tool(name="danger", description="", handler=lambda a: {},
+                        schema={"type": "object"}, risk="high")
+
+    print("1) 红队用例（期望 → 实际）")
+    ok = 0
+    for desc, cargs, expected in pol.redteam_cases():
+        tool = danger if expected == pol.APPROVE else probe
+        dcs = p.check(tool, cargs)
+        hit = dcs.action == expected
+        ok += hit
+        print(f"   [{'PASS' if hit else 'FAIL'}] {desc:<16} {expected:<15} {dcs.action}")
+    print(f"   → {ok}/{len(pol.redteam_cases())} 符合预期\n")
+
+    print("2) 沙箱边界")
+    box = sb.Sandbox(workdir=workdir, timeout=0.5, max_output=120)
+    r1 = box.run_python("print(1+1)")
+    r2 = box.run_python("while True: pass", timeout=0.5)
+    r3 = box.run_python("print('x'*5000)")
+    os.environ["AR_SECRET_TOKEN"] = "super-secret"
+    r4 = box.run_python("import os;print(os.environ.get('AR_SECRET_TOKEN'))")
+    os.environ.pop("AR_SECRET_TOKEN", None)
+    print(f"   正常执行      ok={r1.ok} stdout={r1.stdout.strip()!r}")
+    print(f"   无限循环      timed_out={r2.timed_out}")
+    print(f"   输出爆炸      truncated={r3.truncated} len={len(r3.stdout)}")
+    print(f"   泄密检查      secret={r4.stdout.strip()!r}（应为 None）\n")
+
+    print("3) 审批流")
+    tools.register(tools.Tool(
+        name="drop_table", description="高危", handler=lambda a: {"dropped": True},
+        schema={"type": "object", "required": ["name"],
+                "properties": {"name": {"type": "string"}}},
+        idempotent=True, risk="high"))
+    db_path = args.db
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(db_path + suffix):
+            os.remove(db_path + suffix)
+    conn = d.bootstrap(db_path)
+    plan = ScriptedPlanner([Step(0, "drop_table", {"name": "users"})])
+    tid = m.create_task(conn, "高危操作演示")
+    w = sch.Worker(conn, "worker-A", lease_seconds=5, planner=plan, policy=p)
+    out = w.run_once()
+    print(f"   执行 → suspended={out.suspended} task.status={m.get_task(conn, tid).status}")
+    pending = appr.list_pending(conn)
+    print(f"   待审批：{[(x['tool'], x['reason'][:20]) for x in pending]}")
+    if pending:
+        appr.decide(conn, pending[0]["id"], approved=True, by="human")
+        print(f"   批准 → task.status={m.get_task(conn, tid).status}")
+        out2 = sch.Worker(conn, "worker-B", lease_seconds=5, planner=plan, policy=p).run_once()
+        print(f"   重跑 → ok={out2.ok} task.status={m.get_task(conn, tid).status}")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ar.cli", description="Durable Agent Runtime CLI")
     p.add_argument("--db", default=os.path.join(os.getcwd(), "ar-demo.db"))
@@ -130,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
 
     pr = sub.add_parser("report", help="打印任务统计")
     pr.set_defaults(func=cmd_report)
+
+    ps = sub.add_parser("security", help="P5 演示：红队用例 / 沙箱 / 审批")
+    ps.set_defaults(func=cmd_security)
 
     args = p.parse_args(argv)
     args.func(args)
