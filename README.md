@@ -3,7 +3,7 @@
 > 可恢复 · 可观测 · 可评测的长任务智能体运行时。
 > 解决的是「Agent 跑到一半进程挂了怎么办」——这是 Demo 与生产之间最硬的一道墙。
 
-**当前进度：P0 + P1 + P2 已实现并通过测试（17/17），P3–P6 按路线图推进。**
+**当前进度：P0 + P1 + P2 + P3 已实现并通过测试（27/27），P4–P6 按路线图推进。**
 
 ---
 
@@ -47,6 +47,22 @@ python -m ar.cli report                           # 任务与 run 统计
    task.status = succeeded
 5) 副作用检查：crash.log 共 5 行（期望 5 行，每步恰好一次）
 ```
+
+### P3：上下文预算的实测效果
+
+```
+$ python bench/context_bench.py
+预算 (tokens/次)      : 1500
+步数                  : 60
+不做预算 · 第 60 步    : 3203 tokens      ← 线性增长
+做预算   · 峰值        : 1131 tokens      ← 恒定，不随步数增长
+首次溢出预算的步数     : 28               ← 不做预算时第 28 步就炸
+峰值节省              : 64.7%
+```
+
+机制：上下文分五个区（system / plan / working / recall / reserve），按比例分配预算；
+历史步骤按 L1 原文 → L2 摘要 → L3 结构化一行逐级压缩，另外从更早的步骤里
+做一次相关性召回，避免压缩把线索丢干净。详见 [ar/context.py](ar/context.py)。
 
 ## 架构
 
@@ -93,7 +109,8 @@ docs/            # 架构与 ADR
 
 ## 待办（按路线图）
 
-- [ ] **P3 上下文工程**：分层上下文（system/plan/working/recall）+ token 预算 + 三级压缩
+- [x] **P1/P2 调度与恢复**：租约、心跳、回收、事件溯源、幂等、崩溃续跑
+- [x] **P3 上下文工程**：分层上下文（system/plan/working/recall/reserve）+ token 预算 + 三级压缩 + 相关性召回
 - [ ] **P4 多智能体**：Planner / Executor / Critic + 对照实验（multi vs single）
 - [ ] **P5 沙箱与权限**：Docker 执行、工具白名单、危险操作审批、20 条红队用例
 - [ ] **P6 评测与回放**：40–60 条基准、`make bench` 一键复现、trace viewer

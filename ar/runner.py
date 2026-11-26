@@ -12,6 +12,7 @@ import json
 import traceback
 from dataclasses import dataclass
 
+from . import context as ctx_mod
 from . import db as d
 from . import events as ev
 from . import models as m
@@ -19,6 +20,7 @@ from . import tools
 from .planner import Planner, ScriptedPlanner, Step
 
 CHECKPOINT_EVERY = 3          # 每 3 步落一次快照（ADR-0001 有代价分析）
+DEFAULT_CONTEXT_BUDGET = 3000  # 单次上下文 token 预算（P3）
 
 
 @dataclass
@@ -32,10 +34,13 @@ class RunOutcome:
 
 
 def run_task(conn, task_id: str, run_id: str, planner: Planner | None = None,
-             *, max_steps: int | None = None, stop_after: int | None = None) -> RunOutcome:
+             *, max_steps: int | None = None, stop_after: int | None = None,
+             context_budget: int | None = None,
+             builder: "ctx_mod.ContextBuilder | None" = None) -> RunOutcome:
     """执行一个任务。
 
     stop_after：只执行 N 步就返回（测试崩溃用，模拟「跑到一半被杀」）。
+    context_budget：单次上下文的 token 预算；None 用默认值。
     返回值 finished=True 表示任务已进入终态。
     """
     task = m.get_task(conn, task_id)
@@ -57,6 +62,10 @@ def run_task(conn, task_id: str, run_id: str, planner: Planner | None = None,
     cursor = max(state["cursor"], replayed["cursor"])
     steps_executed = 0
     limit = max_steps if max_steps is not None else task.max_steps
+    history: list[dict] = list(replayed["steps"])
+
+    builder = builder or ctx_mod.ContextBuilder(
+        ctx_mod.Budget(total=context_budget or DEFAULT_CONTEXT_BUDGET))
 
     ev.append(conn, task_id, run_id, ev.EV_TASK_STARTED,
               {"resume_from": cursor, "plan_len": len(plan_dicts)})
@@ -87,11 +96,19 @@ def run_task(conn, task_id: str, run_id: str, planner: Planner | None = None,
 
             steps_executed += 1
             cursor += 1
+            history.append({
+                "index": step.index, "tool": step.tool, "args": step.args,
+                "ok": outcome["ok"], "result": outcome["result"],
+            })
             with d.immediate_tx(conn):
                 conn.execute(
                     "UPDATE tasks SET steps_used=?, tokens_used=tokens_used+?, updated_at=?"
                     " WHERE id=?",
                     (cursor, int(outcome.get("tokens", 0) or 0), d.now(), task_id))
+
+            # P3：每一步都重建一次上下文，并把用量写进事件流（供评测与回放）
+            bundle = builder.build(task.goal, plan_dicts, cursor, history)
+            ev.append(conn, task_id, run_id, ctx_mod.EV_CONTEXT, bundle.to_payload())
 
             if stop_after is not None and steps_executed >= stop_after:
                 # 模拟「执行到一半进程消失」：不落终态、不结束 run

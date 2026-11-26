@@ -84,8 +84,16 @@ def replay(conn, task_id: str) -> dict:
         if e.type == EV_STEP:
             state["steps"].append(e.payload)
             state["cursor"] = max(state["cursor"], int(e.payload.get("index", 0)) + 1)
-        elif e.type == EV_TOOL_RESULT and e.payload.get("ok") is False:
-            state["failures"] += 1
+        elif e.type == EV_TOOL_RESULT:
+            idx = e.payload.get("index")
+            for step in reversed(state["steps"]):
+                if step.get("index") == idx and "ok" not in step:
+                    step["ok"] = e.payload.get("ok")
+                    step["result"] = e.payload.get("result")
+                    step["cached"] = e.payload.get("cached", False)
+                    break
+            if e.payload.get("ok") is False:
+                state["failures"] += 1
         elif e.type == EV_TASK_DONE:
             state["done"] = True
             state["result"] = e.payload.get("result")
