@@ -1,0 +1,131 @@
+{
+  "generated_at": "2026-11-26 14:01:52",
+  "metrics": {
+    "cases": 5,
+    "success_rate": 100.0,
+    "avg_steps": 10.0,
+    "avg_tokens": 423.5,
+    "p95_ms": 278.53,
+    "tool_accuracy": 100.0,
+    "recovery_rate": 100.0
+  },
+  "by_suite": {
+    "basic": {
+      "cases": 1,
+      "success_rate": 100.0,
+      "avg_steps": 1.0,
+      "avg_tokens": 250.0,
+      "p95_ms": 12.95
+    },
+    "context": {
+      "cases": 1,
+      "success_rate": 100.0,
+      "avg_steps": 40.0,
+      "avg_tokens": 856.5,
+      "p95_ms": 278.53
+    },
+    "failure": {
+      "cases": 1,
+      "success_rate": 100.0,
+      "avg_steps": 2.0,
+      "avg_tokens": 257.0,
+      "p95_ms": 14.57
+    },
+    "multi": {
+      "cases": 1,
+      "success_rate": 100.0,
+      "avg_steps": 3.0,
+      "avg_tokens": 296.7,
+      "p95_ms": 20.22
+    },
+    "recovery": {
+      "cases": 1,
+      "success_rate": 100.0,
+      "avg_steps": 4.0,
+      "avg_tokens": 457.5,
+      "p95_ms": 33.01
+    }
+  },
+  "rows": [
+    {
+      "case": "basic-00",
+      "suite": "basic",
+      "status": "succeeded",
+      "success": true,
+      "steps": 1,
+      "ctx_calls": 1,
+      "tokens_avg": 250.0,
+      "tokens_max": 250,
+      "elapsed_ms": 12.95,
+      "tools_called": "calc",
+      "tool_ok": true,
+      "crashed": false,
+      "recovered": false,
+      "outcome_ok": true
+    },
+    {
+      "case": "multi-00",
+      "suite": "multi",
+      "status": "succeeded",
+      "success": true,
+      "steps": 3,
+      "ctx_calls": 3,
+      "tokens_avg": 296.7,
+      "tokens_max": 320,
+      "elapsed_ms": 20.22,
+      "tools_called": "append_note,calc",
+      "tool_ok": true,
+      "crashed": false,
+      "recovered": false,
+      "outcome_ok": true
+    },
+    {
+      "case": "fail-00",
+      "suite": "failure",
+      "status": "succeeded",
+      "success": true,
+      "steps": 2,
+      "ctx_calls": 2,
+      "tokens_avg": 257.0,
+      "tokens_max": 264,
+      "elapsed_ms": 14.57,
+      "tools_called": "calc,flaky_service",
+      "tool_ok": true,
+      "crashed": false,
+      "recovered": false,
+      "outcome_ok": true
+    },
+    {
+      "case": "rec-00",
+      "suite": "recovery",
+      "status": "succeeded",
+      "success": true,
+      "steps": 4,
+      "ctx_calls": 4,
+      "tokens_avg": 457.5,
+      "tokens_max": 510,
+      "elapsed_ms": 33.01,
+      "tools_called": "append_note",
+      "tool_ok": true,
+      "crashed": true,
+      "recovered": true,
+      "outcome_ok": true
+    },
+    {
+      "case": "ctx-00",
+      "suite": "context",
+      "status": "succeeded",
+      "success": true,
+      "steps": 40,
+      "ctx_calls": 40,
+      "tokens_avg": 856.5,
+      "tokens_max": 912,
+      "elapsed_ms": 278.53,
+      "tools_called": "append_note",
+      "tool_ok": true,
+      "crashed": false,
+      "recovered": false,
+      "outcome_ok": true
+    }
+  ]
+}

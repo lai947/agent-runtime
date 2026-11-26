@@ -120,12 +120,14 @@ class Worker:
     """
 
     def __init__(self, conn, worker_id: str, *, lease_seconds: float = DEFAULT_LEASE_SECONDS,
-                 planner: Planner | None = None, policy=None):
+                 planner: Planner | None = None, policy=None,
+                 context_budget: int | None = None):
         self.conn = conn
         self.worker_id = worker_id
         self.lease_seconds = lease_seconds
         self.planner = planner
         self.policy = policy
+        self.context_budget = context_budget
 
     def _start_heartbeat(self, run_id: str) -> tuple[threading.Event, threading.Thread]:
         stop = threading.Event()
@@ -149,7 +151,8 @@ class Worker:
         stop, thread = self._start_heartbeat(claim_obj.run_id)
         try:
             outcome = run_task(self.conn, claim_obj.task_id, claim_obj.run_id,
-                               self.planner, policy=self.policy)
+                               self.planner, policy=self.policy,
+                               context_budget=self.context_budget)
         finally:
             stop.set()
             thread.join(timeout=1.0)

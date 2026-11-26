@@ -1,0 +1,6 @@
+case,suite,status,success,steps,ctx_calls,tokens_avg,tokens_max,elapsed_ms,tools_called,tool_ok,crashed,recovered,outcome_ok
+basic-00,basic,succeeded,True,1,1,250.0,250,12.95,calc,True,False,False,True
+multi-00,multi,succeeded,True,3,3,296.7,320,20.22,"append_note,calc",True,False,False,True
+fail-00,failure,succeeded,True,2,2,257.0,264,14.57,"calc,flaky_service",True,False,False,True
+rec-00,recovery,succeeded,True,4,4,457.5,510,33.01,append_note,True,True,True,True
+ctx-00,context,succeeded,True,40,40,856.5,912,278.53,append_note,True,False,False,True
