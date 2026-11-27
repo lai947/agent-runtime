@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-11-26 14:01:52",
+  "generated_at": "2026-11-26 14:08:22",
   "metrics": {
     "cases": 5,
     "success_rate": 100.0,
     "avg_steps": 10.0,
-    "avg_tokens": 423.5,
-    "p95_ms": 278.53,
+    "avg_tokens": 419.8,
+    "p95_ms": 144.27,
     "tool_accuracy": 100.0,
     "recovery_rate": 100.0
   },
@@ -15,35 +15,35 @@
       "success_rate": 100.0,
       "avg_steps": 1.0,
       "avg_tokens": 250.0,
-      "p95_ms": 12.95
+      "p95_ms": 8.02
     },
     "context": {
       "cases": 1,
       "success_rate": 100.0,
       "avg_steps": 40.0,
-      "avg_tokens": 856.5,
-      "p95_ms": 278.53
+      "avg_tokens": 860.2,
+      "p95_ms": 144.27
     },
     "failure": {
       "cases": 1,
       "success_rate": 100.0,
       "avg_steps": 2.0,
       "avg_tokens": 257.0,
-      "p95_ms": 14.57
+      "p95_ms": 10.69
     },
     "multi": {
       "cases": 1,
       "success_rate": 100.0,
       "avg_steps": 3.0,
-      "avg_tokens": 296.7,
-      "p95_ms": 20.22
+      "avg_tokens": 292.0,
+      "p95_ms": 13.9
     },
     "recovery": {
       "cases": 1,
       "success_rate": 100.0,
       "avg_steps": 4.0,
-      "avg_tokens": 457.5,
-      "p95_ms": 33.01
+      "avg_tokens": 440.0,
+      "p95_ms": 19.14
     }
   },
   "rows": [
@@ -56,7 +56,7 @@
       "ctx_calls": 1,
       "tokens_avg": 250.0,
       "tokens_max": 250,
-      "elapsed_ms": 12.95,
+      "elapsed_ms": 8.02,
       "tools_called": "calc",
       "tool_ok": true,
       "crashed": false,
@@ -70,9 +70,9 @@
       "success": true,
       "steps": 3,
       "ctx_calls": 3,
-      "tokens_avg": 296.7,
-      "tokens_max": 320,
-      "elapsed_ms": 20.22,
+      "tokens_avg": 292.0,
+      "tokens_max": 313,
+      "elapsed_ms": 13.9,
       "tools_called": "append_note,calc",
       "tool_ok": true,
       "crashed": false,
@@ -88,7 +88,7 @@
       "ctx_calls": 2,
       "tokens_avg": 257.0,
       "tokens_max": 264,
-      "elapsed_ms": 14.57,
+      "elapsed_ms": 10.69,
       "tools_called": "calc,flaky_service",
       "tool_ok": true,
       "crashed": false,
@@ -102,9 +102,9 @@
       "success": true,
       "steps": 4,
       "ctx_calls": 4,
-      "tokens_avg": 457.5,
-      "tokens_max": 510,
-      "elapsed_ms": 33.01,
+      "tokens_avg": 440.0,
+      "tokens_max": 496,
+      "elapsed_ms": 19.14,
       "tools_called": "append_note",
       "tool_ok": true,
       "crashed": true,
@@ -118,9 +118,9 @@
       "success": true,
       "steps": 40,
       "ctx_calls": 40,
-      "tokens_avg": 856.5,
-      "tokens_max": 912,
-      "elapsed_ms": 278.53,
+      "tokens_avg": 860.2,
+      "tokens_max": 916,
+      "elapsed_ms": 144.27,
       "tools_called": "append_note",
       "tool_ok": true,
       "crashed": false,
